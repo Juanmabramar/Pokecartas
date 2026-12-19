@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mi colección Pokémon TCG</title>
+<link rel="manifest" href="manifest.json"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png"><meta name="theme-color" content="#e3350d">
+<script src="config.js"></script>
+<meta name="description" content="Aplicación para registrar una colección de cartas Pokémon TCG: se escanean cartas con la cámara del móvil o se buscan en un catálogo de todas las expansiones, y se guardan las copias por idioma. Muestra la colección por expansión y una Pokédex con los Pokémon de los que se tiene al menos una carta, con precios orientativos raw y PSA 8, 9 y 10. Rojo Pokédex, tarjetas y sprites, al estilo de un álbum o binder de cartas.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f1ea,#14121a);--card:light-dark(#fff,#211e2a);--ink:light-dark(#1c1a22,#f3f0f7);--mut:light-dark(#6d6878,#a39cb0);--line:light-dark(#e3ded3,#332f3d);--red:#e3350d;--redd:#b3290a;--yel:#ffcb05;--blue:#2a75bb}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Rubik,system-ui,sans-serif;overflow-x:clip}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.scroll{overflow-x:auto}
+.wrap{max-width:1240px;margin:0 auto;padding:0 16px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
+</head>
+<body>
+<style>
+header{background:var(--red);color:#fff;position:relative;overflow:hidden}
+header::after{content:"";position:absolute;right:-90px;top:-90px;width:320px;height:320px;border-radius:50%;border:34px solid rgba(255,255,255,.12);pointer-events:none}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:14px;padding:18px 0 8px}
+h1{font-size:clamp(26px,5vw,40px);line-height:1.05;margin:0;font-weight:800;flex:1 1 260px}
+.scan{background:var(--yel);color:#1c1a22;border:0;border-radius:999px;padding:12px 22px;font-weight:800;font-size:17px;min-height:48px;display:flex;align-items:center;gap:8px;box-shadow:0 4px 0 #c79b00;position:relative;z-index:1}
+.scan:active{transform:translateY(2px);box-shadow:0 2px 0 #c79b00}
+#authBtn img{width:26px;height:26px;border-radius:50%;vertical-align:middle;margin-right:8px}
+.ghost{background:rgba(255,255,255,.16);color:#fff;border:0;border-radius:999px;padding:12px 18px;font-weight:700;min-height:48px;position:relative;z-index:1}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:10px 0 18px}
+.st b{display:block;font-size:clamp(22px,4.5vw,34px);font-weight:800;line-height:1.1}
+.st span{font-size:13px;opacity:.85}
+.dexbar{height:10px;border-radius:9px;background:rgba(0,0,0,.25);overflow:hidden;margin-top:6px}
+.dexbar i{display:block;height:100%;background:var(--yel)}
+@media(max-width:560px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.top h1{flex-basis:100%}#authBtn{flex-basis:100%}.top{gap:10px}.top button{flex:1 1 auto;justify-content:center;white-space:nowrap;padding:12px 12px;font-size:16px}}
+nav{display:flex;gap:4px}
+nav a{color:#fff;text-decoration:none;padding:10px 16px;border-radius:12px 12px 0 0;font-weight:700;opacity:.85;min-height:44px}
+nav a.on{background:var(--bg);color:var(--ink);opacity:1}
+#note{font-size:13px;color:var(--mut);padding:8px 0 0}
+</style>
+<header>
+  <div class="wrap">
+    <div class="top">
+      <h1>Mi colección Pokémon</h1>
+      <button class="ghost" id="authBtn" type="button">Entrar con Google</button>
+      <button class="ghost" id="addBtn" type="button">Buscar y añadir</button>
+      <button class="scan" id="scanBtn" type="button"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><circle cx="12" cy="12" r="3.5"/></svg>Escanear carta</button>
+    </div>
+    <div class="stats">
+      <div class="st"><b id="sUnique">0</b><span>cartas distintas</span></div>
+      <div class="st"><b id="sCopies">0</b><span>copias en total</span></div>
+      <div class="st"><b id="sDex">0 / 1025</b><span>Pokémon con carta</span><div class="dexbar"><i id="sDexBar" style="width:0"></i></div></div>
+      <div class="st"><b id="sValue">0 €</b><span>valor raw orientativo</span></div>
+    </div>
+    <nav id="nav">
+      <a href="#colecciones" data-v="colecciones">Colecciones</a>
+      <a href="#pokedex" data-v="pokedex">Pokémon</a>
+      <a href="#mis-cartas" data-v="mis-cartas">Mis cartas</a>
+    </nav>
+  </div>
+</header>
+
+<style>
+main{padding:18px 0 60px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:16px}
+.bar input[type=search]{flex:1 1 220px;min-height:46px;border:2px solid var(--line);background:var(--card);border-radius:12px;padding:8px 14px;font-size:16px}
+.seg{display:flex;background:var(--card);border:2px solid var(--line);border-radius:12px;overflow:hidden}
+.seg button{border:0;background:none;padding:8px 14px;min-height:42px;font-weight:600;color:var(--mut)}
+.seg button.on{background:var(--ink);color:var(--bg)}
+h2{font-size:clamp(24px,4vw,34px);line-height:1.1;margin:4px 0 4px;font-weight:800}
+.sub{color:var(--mut);margin:0 0 16px}
+.back{border:0;background:none;color:var(--blue);font-weight:700;padding:8px 0;min-height:44px}
+.loading{padding:40px 0;color:var(--mut);text-align:center}
+.empty{background:var(--card);border:2px dashed var(--line);border-radius:16px;padding:28px;text-align:center;color:var(--mut)}
+</style>
+<main class="wrap" id="main"><p class="loading" id="boot">Cargando el catálogo de cartas…</p></main>
+
+<style>
+.series h3{font-size:15px;color:var(--mut);font-weight:700;margin:22px 0 8px}
+.sets{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}
+.set{display:grid;grid-template-columns:1fr auto;gap:2px 10px;text-align:left;background:var(--card);border:2px solid var(--line);border-radius:14px;padding:12px 14px;min-height:44px}
+.set:hover{border-color:var(--red)}
+.set b{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.set small{color:var(--mut);font-size:13px}
+.set em{font-style:normal;font-weight:800;font-size:15px;text-align:right}
+.set .pb{grid-column:1/-1;height:8px;background:var(--line);border-radius:8px;overflow:hidden;margin-top:6px}
+.set .pb i{display:block;height:100%;background:var(--red)}
+.set.done .pb i{background:var(--yel)}
+.set.none{opacity:.7}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:12px}
+@media(max-width:420px){.grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}}
+.slot{border:0;background:none;padding:0;text-align:left;position:relative}
+.slot.miss .face{opacity:.32;filter:grayscale(1)}
+.slot .q{position:absolute;top:-6px;right:-6px;background:var(--red);color:#fff;font-weight:800;font-size:13px;min-width:26px;height:26px;border-radius:13px;display:grid;place-items:center;padding:0 6px;border:2px solid var(--bg)}
+.slot .cap{font-size:12px;color:var(--mut);margin-top:4px;display:flex;justify-content:space-between;gap:4px}
+.slot .cap span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+</style>
+<style>
+.face{aspect-ratio:63/88;border-radius:7%/5%;padding:6%;display:flex;flex-direction:column;gap:4%;color:#1c1a22;position:relative;overflow:hidden;border:5px solid #f7d038;background:var(--tc,#d8d4cc);box-shadow:0 2px 6px rgba(0,0,0,.18)}
+.face.ph{padding:0;border:0;background:#222}
+.face.ph img{width:100%;height:100%;object-fit:cover;display:block}
+.face.ph{background:#2a2a2a;border-radius:4.5%/3.3%}
+.face .fh{display:flex;justify-content:space-between;align-items:baseline;gap:4px;font-size:clamp(9px,2.4cqw,15px);font-weight:800;line-height:1.1}
+.face{container-type:inline-size}
+.face .fh b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:9cqw}
+.face .fh i{font-style:normal;font-size:7cqw;white-space:nowrap}
+.face .art{flex:1;background:radial-gradient(circle at 50% 45%,rgba(255,255,255,.95),rgba(255,255,255,.55) 70%);border:2px solid rgba(0,0,0,.25);border-radius:3px;display:grid;place-items:center;overflow:hidden}
+.face .art .sp{transform-origin:center}
+.face .art .sym{font-weight:800;font-size:16cqw;color:rgba(0,0,0,.55)}
+.face .ff{font-size:6.5cqw;font-weight:600;display:flex;justify-content:space-between;gap:4px;line-height:1.15}
+.face .ff span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.face.hi{border-color:#c0c0c8;background:linear-gradient(135deg,var(--tc) 0%,#fff6c2 45%,var(--tc) 55%,#c7e8ff 100%)}
+.sp{background-image:url(sprites.webp);background-repeat:no-repeat;image-rendering:pixelated;display:block}
+</style>
+<style>
+.dexgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px}
+@media(max-width:420px){.dexgrid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.mon{background:var(--card);border:2px solid var(--line);border-radius:14px;padding:8px 6px 6px;text-align:center;position:relative;min-height:44px}
+.mon .box{height:64px;display:grid;place-items:center}
+.mon.no .sp{filter:brightness(0);opacity:.22}
+.mon.no{background:transparent}
+.mon.yes{border-color:var(--red)}
+.mon small{display:block;font-size:11px;color:var(--mut)}
+.mon b{display:block;font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mon .n{position:absolute;top:4px;right:6px;background:var(--red);color:#fff;font-size:11px;font-weight:800;border-radius:9px;padding:1px 7px}
+.gens{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;margin-bottom:14px}
+.gens button{flex:none;border:2px solid var(--line);background:var(--card);border-radius:999px;padding:6px 14px;min-height:40px;font-weight:600}
+.gens button.on{background:var(--red);border-color:var(--red);color:#fff}
+.hero{display:flex;gap:18px;align-items:center;flex-wrap:wrap;margin-bottom:16px}
+.hero .big{width:128px;height:128px;background:var(--card);border-radius:50%;display:grid;place-items:center;border:4px solid var(--red)}
+</style>
+<style>
+.list{display:flex;flex-direction:column;gap:8px}
+.row{display:grid;grid-template-columns:56px minmax(0,1fr) auto;gap:12px;align-items:center;background:var(--card);border:2px solid var(--line);border-radius:14px;padding:8px 12px 8px 8px;text-align:left;width:100%}
+.row .meta b{display:block;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .meta small{color:var(--mut);font-size:13px;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .val{text-align:right;font-weight:800}
+.row .val small{display:block;font-weight:500;color:var(--mut);font-size:12px}
+.langs{display:flex;gap:4px;flex-wrap:wrap;margin-top:3px}
+.lg{font-size:11px;font-weight:700;background:var(--line);border-radius:6px;padding:1px 6px}
+</style>
+
+<style>
+dialog{border:0;padding:0;border-radius:20px;background:var(--bg);color:var(--ink);width:min(760px,calc(100vw - 20px));max-height:calc(100dvh - 24px);box-shadow:0 20px 60px rgba(0,0,0,.4)}
+dialog::backdrop{background:rgba(10,8,16,.6)}
+.dl{padding:18px;overflow:auto;max-height:calc(100dvh - 24px)}
+.dh{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:12px}
+.dh h2{margin:0}
+.x{border:0;background:var(--card);width:44px;height:44px;border-radius:50%;font-size:22px;flex:none}
+.cd{display:grid;grid-template-columns:minmax(0,220px) minmax(0,1fr);gap:20px}
+@media(max-width:560px){.cd{grid-template-columns:minmax(0,1fr)}.cd .lft{max-width:240px;margin:0 auto;width:100%}}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;font-size:14px;margin:0 0 14px}
+.kv dt{color:var(--mut)}.kv dd{margin:0;font-weight:600}
+h4{margin:14px 0 8px;font-size:15px}
+.lgs{display:grid;grid-template-columns:repeat(auto-fill,minmax(165px,1fr));gap:6px}
+.lq{display:flex;align-items:center;justify-content:space-between;gap:6px;background:var(--card);border:2px solid var(--line);border-radius:12px;padding:4px 4px 4px 10px;font-size:14px}
+.lq.has{border-color:var(--red)}
+.lq b{font-weight:600}
+.step{display:flex;align-items:center;gap:2px}
+.step button{width:36px;height:36px;border:0;border-radius:9px;background:var(--line);font-weight:800;font-size:18px}
+.step span{min-width:24px;text-align:center;font-weight:800}
+.prices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.pr{background:var(--card);border-radius:12px;padding:8px;text-align:center;border:2px solid var(--line)}
+.pr small{display:block;color:var(--mut);font-size:12px;font-weight:600}
+.pr b{font-size:18px;font-weight:800}
+.pr.g10{border-color:var(--yel)}
+.pnote{font-size:12px;color:var(--mut);margin:6px 0 0}
+.pnote a{color:var(--blue)}
+.btn{border:0;border-radius:12px;padding:10px 16px;min-height:44px;font-weight:700;background:var(--ink);color:var(--bg)}
+.btn.sec{background:var(--card);color:var(--ink);border:2px solid var(--line)}
+.btn.red{background:var(--red);color:#fff}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.res{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:12px;margin-top:12px}
+.res .slot .cap{flex-direction:column;gap:0}
+.res .slot.miss .face{opacity:1;filter:none}
+.form{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}
+.form label{font-size:13px;color:var(--mut);display:flex;flex-direction:column;gap:4px}
+.form input,.form select{min-height:44px;border:2px solid var(--line);border-radius:10px;padding:6px 10px;background:var(--card);font-size:16px;color:var(--ink)}
+.scanimg{max-width:180px;border-radius:10px;display:block}
+.spin{display:inline-block;width:18px;height:18px;border:3px solid var(--line);border-top-color:var(--red);border-radius:50%;animation:sp 0.8s linear infinite;vertical-align:-3px;margin-right:8px}
+@keyframes sp{to{transform:rotate(360deg)}}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:12px;font-weight:600;opacity:0;pointer-events:none;transition:opacity .2s;z-index:10;max-width:calc(100vw - 32px)}
+#toast.on{opacity:1}
+</style>
+<dialog id="dlg"><div class="dl" id="dlgBody"></div></dialog>
+<div id="toast" role="status"></div>
+<input type="file" id="camIn" accept="image/*" capture="environment" hidden>
+<input type="file" id="photoIn" accept="image/*" hidden>
+
+<script>
+{
+const LANGS=[["es","Español"],["en","Inglés"],["ja","Japonés"],["fr","Francés"],["de","Alemán"],["it","Italiano"],["pt","Portugués"],["ko","Coreano"],["zh","Chino"]];
+const LN=Object.fromEntries(LANGS);
+const TC={G:"#7ac74c",R:"#f08a5d",W:"#6fa8f5",L:"#f7d038",P:"#c48ad8",F:"#c98d5a",D:"#5f6b7a",M:"#b8bcc6",Y:"#f2a6c8",N:"#c9a94e",C:"#e6e1d6"};
+const GENS=[[1,151],[152,251],[252,386],[387,493],[494,649],[650,721],[722,809],[810,905],[906,1025]];
+const POP={6:5,25:3,150:2.5,151:2.5,197:3,196:2.2,384:2.5,94:2.2,249:2.5,133:2.2,700:2,658:2,448:1.8,9:2.5,3:2,149:1.8,282:1.8,445:1.8,359:1.6,143:1.6,248:1.5,571:1.6,887:1.6,130:1.8,135:1.6,134:1.6,136:1.6,471:1.6,470:1.6,778:1.8,4:1.8,7:1.6,1:1.6,52:1.4,54:1.4,39:1.4,393:1.4,722:1.3,725:1.3,728:1.3};
+const RB={"Common":.08,"Uncommon":.12,"Rare":.35,"Rare Holo":1.5,"Promo":1.5,"Rare Ultra":6,"Illustration Rare":6,"Ultra Rare":5,"Double Rare":1.2,"Rare Secret":15,"Rare Rainbow":14,"Rare Holo EX":5,"Rare Holo V":2,"Special Illustration Rare":28,"Rare Holo GX":4,"Rare Shiny":4,"Shiny Rare":3,"Rare Holo VMAX":5,"Trainer Gallery Rare Holo":4,"Hyper Rare":16,"Rare Holo LV.X":10,"Rare Holo VSTAR":3,"Rare Shiny GX":12,"ACE SPEC Rare":2,"Pikachu Rare":6,"Rare BREAK":2.5,"Rare Prime":6,"Rare Prism Star":4,"Rare Holo Star":60,"Classic Collection":8,"LEGEND":10,"Rare Shining":40,"Radiant Rare":2,"Rare ACE":3,"Shiny Ultra Rare":8,"Amazing Rare":5,"Mega Hyper Rare":40,"MEGA_ATTACK_RARE":10,"Black White Rare":20,"Futuristic Rare":4};
+const HI=new Set(Object.keys(RB).filter(k=>RB[k]>=4||/Holo|Secret|Rainbow|Illustration|Hyper|Shin/.test(k)));
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const norm=s=>String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9 /]/g," ").replace(/\s+/g," ").trim();
+const eur=v=>v==null||isNaN(v)?"—":(v>=100?Math.round(v).toLocaleString("es-ES"):v.toLocaleString("es-ES",{minimumFractionDigits:v<10?2:0,maximumFractionDigits:v<10?2:0}))+" €";
+const docId=id=>String(id).replace(/[^A-Za-z0-9_\-.~:@+]/g,"_");
+
+let SETS=[],SET={},CARDS=[],CARD={},BYSET={},BYDEX={},DEX=[],dexNorm=[];
+const owned=new Map();      // cardId -> doc data
+let fs=null,auth=null,user=null,unsub=null,dbReady=false,dbNote="";const PRICES=new Map(),BAD=new Set();
+const ui={view:"colecciones",q:"",only:"all",gen:0,setOnly:false,sort:"recent"};
+
+function toast(t){const e=$("toast");e.textContent=t;e.classList.add("on");clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove("on"),2600)}
+
+/* ---------- sprites & card faces ---------- */
+function sprite(dex,size){if(!dex||dex>1025)return "";const s=size/64,c=(dex-1)%32,r=Math.floor((dex-1)/32);return `<i class="sp" style="width:${size}px;height:${size}px;background-size:${2048*s}px ${2112*s}px;background-position:-${c*size}px -${r*size}px"></i>`}
+function cardOf(id){return CARD[id]||customCard(id)}
+function customCard(id){const o=owned.get(id);if(!o||!o.custom)return null;const c=o.custom;return{id,name:c.name,num:c.number||"?",rar:c.rarity||"",dex:c.dex?[+c.dex]:[],st:"P",ty:"",hp:"",set:"_custom",setName:c.setName||"No listada",custom:true}}
+function setName(c){return c.custom?c.setName:(SET[c.set]?.name||c.set)}
+function imgUrl(c,big){const k=c.im;if(k==null)return "";const n=encodeURIComponent(c.num);
+  if(k===0)return `https://images.pokemontcg.io/${c.set}/${n}${big?"_hires":""}.png`;
+  if(k===1)return `https://images.scrydex.com/pokemon/${encodeURIComponent(c.id)}/${big?"large":"small"}`;
+  return /^https:\/\//.test(k)?k:"";}
+function official(c,big){const u=imgUrl(c,big);return `<div class="face ph"><img src="${esc(u)}" alt="${esc(c.name)}" loading="lazy" decoding="async" data-fail="${esc(c.id)}"></div>`}
+document.addEventListener("error",e=>{const t=e.target;if(t.tagName==="IMG"&&t.dataset.fail){const id=t.dataset.fail;BAD.add(id);const c=cardOf(id);const f=t.closest(".face");if(c&&f)f.outerHTML=face(c,false,false)}},true);
+function face(c,big,own){
+  const o=owned.get(c.id);
+  if(!own&&c.im!=null&&!BAD.has(c.id)&&!c.custom)return official(c,big);
+  if(o&&o.photo&&/^data:image\/(jpeg|webp|png);base64,/.test(o.photo))return `<div class="face ph"><img src="${o.photo}" alt="${esc(c.name)}" loading="lazy"></div>`;
+  const t=c.ty?c.ty[0]:(c.st==="T"?"":"C");
+  const col=c.st==="T"?"#d9dde4":c.st==="E"?"#efe6c9":(TC[t]||"#e6e1d6");
+  const art=c.dex&&c.dex[0]?sprite(c.dex[0],big?128:64):`<span class="sym">${c.st==="T"?"T":c.st==="E"?"E":"?"}</span>`;
+  const s=SET[c.set];
+  return `<div class="face${HI.has(c.rar)?" hi":""}" style="--tc:${col}"><div class="fh"><b>${esc(c.name)}</b>${c.hp?`<i>${esc(c.hp)} PS</i>`:""}</div><div class="art">${art}</div><div class="ff"><span>${esc(setName(c))}</span><span>${esc(c.num)}${s?"/"+s.printed:""}</span></div></div>`;
+}
+
+/* ---------- prices ---------- */
+function quick(c){
+  const y=parseInt((SET[c.set]?.date||"2020").slice(0,4));
+  let b=RB[c.rar]??(c.st==="T"?.1:.2);
+  const age=y<2003?3:y<2008?2:y<2017?1.3:1;
+  let pop=1;for(const d of c.dex||[])pop=Math.max(pop,POP[d]||1);
+  if(b<1)pop=1+(pop-1)*.3;
+  const raw=Math.max(.05,b*age*pop);
+  const m10=y<2003?12:y<2017?6:3.5;
+  return{raw,p8:Math.max(raw*1.6,15),p9:Math.max(raw*2.6,22),p10:Math.max(raw*m10,40),src:"quick"};
+}
+function priceOf(c){const o=owned.get(c.id);return o&&o.price&&o.price.raw!=null?o.price:(PRICES.get(c.id)||quick(c))}
+function qty(o){return o?Object.values(o.langs||{}).reduce((a,b)=>a+(+b||0),0):0}
+
+/* ---------- data ---------- */
+async function loadCatalog(){
+  const b=$("boot");
+  const [cat,dex]=await Promise.all([fetch("catalog.json").then(r=>r.json()),fetch("pokedex.json").then(r=>r.json())]);
+  DEX=dex;dexNorm=dex.map(n=>[norm(n[0]),norm(n[1])]);
+  SETS=cat.sets.map(s=>({id:s[0],name:s[1],series:s[2],printed:s[3],total:s[4],code:s[5],date:s[6]}));
+  for(const s of SETS){SET[s.id]=s;BYSET[s.id]=[]}
+  for(const a of cat.cards){const set=a[0].slice(0,a[0].lastIndexOf("-"));const c={id:a[0],name:a[1],num:a[2],rar:a[3],dex:a[4],st:a[5],ty:a[6],hp:a[7],im:a[8],set,n:norm(a[1])};
+    CARDS.push(c);CARD[c.id]=c;(BYSET[set]||(BYSET[set]=[])).push(c);for(const d of c.dex)(BYDEX[d]||(BYDEX[d]=[])).push(c)}
+  const numKey=n=>{const m=String(n).match(/^([A-Za-z]*)(\d+)(.*)$/);return m?[m[1],+m[2],m[3]]:[n,0,""]};
+  for(const k in BYSET)BYSET[k].sort((a,b)=>{const x=numKey(a.num),y=numKey(b.num);return x[0].localeCompare(y[0])||x[1]-y[1]||String(x[2]).localeCompare(y[2])});
+}
+
+const LOCAL="pkmn-coleccion-v1";
+function readLocal(){try{return JSON.parse(localStorage.getItem(LOCAL)||"{}")}catch(e){return{}}}
+function writeLocal(){try{localStorage.setItem(LOCAL,JSON.stringify(Object.fromEntries(owned)))}catch(e){toast("No se pudo guardar en este navegador.")}}
+function loadLocalInto(){owned.clear();for(const [k,v] of Object.entries(readLocal()))if(v&&v.id)owned.set(k,v)}
+function authUi(){const b=$("authBtn");if(!auth){b.hidden=true;return}
+  b.innerHTML=user?`${user.photoURL&&/^https:\/\//.test(user.photoURL)?`<img src="${esc(user.photoURL)}" alt="" referrerpolicy="no-referrer">`:""}Salir (${esc((user.displayName||user.email||"").split(" ")[0])})`:"Entrar con Google"}
+async function mergeLocal(uid){
+  const loc=readLocal();const ids=Object.keys(loc);if(!ids.length)return;
+  for(const id of ids){const l=loc[id];if(!l||!l.id)continue;
+    const ref=fs.doc(`users/${uid}/cards/${docId(id)}`);const snap=await ref.get().catch(()=>null);
+    const cur=snap&&snap.exists?snap.data():null;const m=cur?JSON.parse(JSON.stringify(cur)):l;
+    if(cur){for(const [lg,n] of Object.entries(l.langs||{}))m.langs[lg]=Math.max(+m.langs[lg]||0,+n||0);if(!m.photo&&l.photo)m.photo=l.photo;if(!m.price&&l.price)m.price=l.price}
+    await ref.set(m)}
+  try{localStorage.removeItem(LOCAL)}catch(e){}
+  toast(`Subidas ${ids.length} cartas guardadas en este dispositivo a tu cuenta.`);
+}
+function startDb(){
+  const cfg=window.FIREBASE_CONFIG;
+  if(!window.firebase||!cfg||!cfg.apiKey||/PEGA/.test(cfg.apiKey)){
+    auth=null;authUi();loadLocalInto();dbReady=true;dbNote="Modo local: las cartas se guardan solo en este navegador.";render();return}
+  firebase.initializeApp(cfg);auth=firebase.auth();fs=firebase.firestore();
+  fs.enablePersistence({synchronizeTabs:true}).catch(()=>{});
+  auth.getRedirectResult().catch(e=>toast("No se pudo iniciar sesión ("+(e.code||"error")+")."));
+  auth.onAuthStateChanged(async u=>{
+    user=u;authUi();if(unsub){unsub();unsub=null}
+    if(!u){loadLocalInto();dbReady=true;dbNote="Entra con Google para guardar tu colección en la nube y verla en todos tus dispositivos. Mientras tanto se guarda solo en este navegador.";render();refreshDialog();return}
+    dbReady=false;owned.clear();dbNote="";render();
+    await mergeLocal(u.uid).catch(()=>toast("No se pudieron subir las cartas locales."));
+    const timer=setTimeout(()=>{dbNote="Tu colección aún no ha cargado; puede que estés sin conexión.";render()},10000);
+    unsub=fs.collection(`users/${u.uid}/cards`).onSnapshot({includeMetadataChanges:false},snap=>{
+      if(!snap.metadata.fromCache){clearTimeout(timer);dbNote=""}
+      owned.clear();for(const d of snap.docs){const v=d.data();if(v&&v.id)owned.set(v.id,v)}
+      dbReady=true;render();refreshDialog();
+    },e=>{clearTimeout(timer);dbNote="No se pudo leer tu colección ("+(e.code||"error")+").";render()});
+  });
+}
+async function signIn(){
+  const p=new firebase.auth.GoogleAuthProvider();
+  try{await auth.signInWithPopup(p)}catch(e){
+    if(/popup-blocked|operation-not-supported|popup-closed-by-user/.test(e.code||"")&&e.code!=="auth/popup-closed-by-user")return auth.signInWithRedirect(p);
+    if(e.code!=="auth/popup-closed-by-user"&&e.code!=="auth/cancelled-popup-request")toast("No se pudo iniciar sesión ("+(e.code||"error")+").")}
+}
+
+const queues={};
+function save(id,data){
+  if(!user){writeLocal();return Promise.resolve()}
+  const k=docId(id),ref=fs.doc(`users/${user.uid}/cards/${k}`);
+  queues[k]=(queues[k]||Promise.resolve()).then(async()=>{
+    try{ if(data===null) await ref.delete(); else await ref.set(data); }
+    catch(e){toast("No se pudo guardar ("+(e.code||"error")+").")}
+  });
+  return queues[k];
+}
+function setOwned(id,data){
+  if(data===null)owned.delete(id);else owned.set(id,data);
+  render();save(id,data);
+}
+function addCopy(id,lang,n=1,extra={}){
+  const o=owned.get(id);const d=o?JSON.parse(JSON.stringify(o)):{id,langs:{},added:Date.now()};
+  d.langs[lang]=Math.max(0,(+d.langs[lang]||0)+n);if(!d.langs[lang])delete d.langs[lang];
+  Object.assign(d,extra);
+  if(qty(d)===0&&!d.custom){setOwned(id,null);return}
+  setOwned(id,d);
+}
+
+/* ---------- views ---------- */
+function stats(){
+  let u=0,cp=0,val=0;const dex=new Set();
+  for(const [id,o] of owned){const q=qty(o);if(!q)continue;u++;cp+=q;const c=cardOf(id);if(!c)continue;val+=priceOf(c).raw*q;for(const d of c.dex||[])if(d<=1025)dex.add(d)}
+  $("sUnique").textContent=u.toLocaleString("es-ES");$("sCopies").textContent=cp.toLocaleString("es-ES");
+  $("sDex").textContent=dex.size+" / 1025";$("sDexBar").style.width=(dex.size/10.25)+"%";$("sValue").textContent=eur(val);
+  return dex;
+}
+function ownedDexCounts(){const m={};for(const [id,o] of owned){if(!qty(o))continue;const c=cardOf(id);if(!c)continue;for(const d of new Set(c.dex||[]))m[d]=(m[d]||0)+1}return m}
+function note(){return dbNote?`<p id="note">${esc(dbNote)}</p>`:""}
+
+function render(){
+  if(!CARDS.length)return;
+  stats();
+  const h=location.hash.slice(1)||"colecciones";
+  let v=h,arg=null;
+  if(h.startsWith("set-")){v="set";arg=h.slice(4)}else if(h.startsWith("pokemon-")){v="mon";arg=+h.slice(8)}
+  ui.view=v;
+  document.querySelectorAll("#nav a").forEach(a=>a.classList.toggle("on",a.dataset.v===(v==="set"?"colecciones":v==="mon"?"pokedex":v)));
+  const m=$("main");
+  const focus=document.activeElement&&document.activeElement.id==="q";
+  const html=v==="pokedex"?vDex():v==="mon"?vMon(arg):v==="set"?vSet(arg):v==="mis-cartas"?vMine():vSets();
+  m.innerHTML=note()+html;
+  if(focus){const q=$("q");if(q){q.focus();q.setSelectionRange(q.value.length,q.value.length)}}
+}
+function searchBar(ph,segs){return `<div class="bar"><input type="search" id="q" placeholder="${ph}" value="${esc(ui.q)}" autocomplete="off">${segs||""}</div>`}
+function seg(name,opts,cur){return `<div class="seg" data-seg="${name}">${opts.map(([k,l])=>`<button type="button" data-k="${k}" class="${cur===k?"on":""}">${l}</button>`).join("")}</div>`}
+
+function setCounts(){const m={};for(const [id,o] of owned){if(!qty(o))continue;const c=CARD[id];if(c)m[c.set]=(m[c.set]||0)+1;else if(o.custom)m._custom=(m._custom||0)+1}return m}
+function vSets(){
+  const cnt=setCounts(),q=norm(ui.q);
+  let sets=SETS.slice().reverse().filter(s=>(!q||norm(s.name+" "+s.series+" "+s.code).includes(q))&&(ui.only!=="mine"||cnt[s.id]));
+  const groups=[];let cur=null;for(const s of sets){if(!cur||cur.name!==s.series){cur={name:s.series,sets:[]};groups.push(cur)}cur.sets.push(s)}
+  const custom=cnt._custom?`<div class="series"><h3>Fuera del catálogo</h3><div class="sets"><button class="set" data-set="_custom"><b>Cartas no listadas</b><em>${cnt._custom}</em><small>Añadidas a mano</small></button></div></div>`:"";
+  return `<h2>Colecciones</h2><p class="sub">${Object.keys(cnt).length} de ${SETS.length} expansiones con alguna carta tuya.</p>`+
+   searchBar("Buscar expansión…",seg("only",[["all","Todas"],["mine","Con cartas"]],ui.only))+custom+
+   (groups.length?groups.map(g=>`<div class="series"><h3>${esc(g.name)}</h3><div class="sets">${g.sets.map(s=>{const n=cnt[s.id]||0,t=BYSET[s.id]?.length||s.total;return `<button class="set${n?"":" none"}${n>=t?" done":""}" data-set="${esc(s.id)}"><b>${esc(s.name)}</b><em>${n} / ${t}</em><small>${esc(s.date.slice(0,4))}${s.code?" · "+esc(s.code):""}</small><span class="pb"><i style="width:${t?n/t*100:0}%"></i></span></button>`}).join("")}</div></div>`).join(""):`<div class="empty">Ninguna expansión coincide.</div>`);
+}
+function slot(c,showSet){
+  const o=owned.get(c.id),q=qty(o);
+  return `<button class="slot${q?"":" miss"}" data-card="${esc(c.id)}">${face(c)}${q?`<span class="q">×${q}</span>`:""}<div class="cap"><span>${esc(showSet?setName(c):c.name)}</span><span>${esc(c.num)}</span></div></button>`;
+}
+function vSet(id){
+  let list,title,sub;
+  if(id==="_custom"){list=[...owned.keys()].map(cardOf).filter(c=>c&&c.custom);title="Cartas no listadas";sub="Cartas añadidas a mano que no están en el catálogo."}
+  else{const s=SET[id];if(!s)return `<div class="empty">Expansión no encontrada.</div>`;list=BYSET[id]||[];title=s.name;
+    const n=list.filter(c=>qty(owned.get(c.id))).length;sub=`${esc(s.series)} · ${esc(s.date)} · tienes ${n} de ${list.length} (${list.length?Math.round(n/list.length*100):0}%)`}
+  const q=norm(ui.q);
+  const shown=list.filter(c=>(!ui.setOnly||qty(owned.get(c.id)))&&(!q||c.n?.includes(q)||norm(c.name).includes(q)||norm(c.num)===q));
+  return `<button class="back" data-go="#colecciones">← Colecciones</button><h2>${esc(title)}</h2><p class="sub">${sub}</p>`+
+   searchBar("Filtrar por nombre o número…",seg("setOnly",[["0","Todas"],["1","Solo las mías"]],ui.setOnly?"1":"0"))+
+   (shown.length?`<div class="grid">${shown.map(c=>slot(c,false)).join("")}</div>`:`<div class="empty">No hay cartas que mostrar.</div>`);
+}
+function vDex(){
+  const cnt=ownedDexCounts(),q=norm(ui.q);const [a,b]=ui.gen?GENS[ui.gen-1]:[1,1025];
+  const ids=[];for(let i=a;i<=b;i++){const n=dexNorm[i-1];if(q&&!(n[0].includes(q)||n[1].includes(q)||String(i)===q))continue;if(ui.only==="mine"&&!cnt[i])continue;if(ui.only==="miss"&&cnt[i])continue;ids.push(i)}
+  const have=Object.keys(cnt).filter(k=>k<=1025).length;
+  return `<h2>Pokémon</h2><p class="sub">Tienes carta de ${have} de 1025 Pokémon. Toca uno para ver tus cartas.</p>`+
+   searchBar("Buscar Pokémon (nombre o nº)…",seg("only",[["all","Todos"],["mine","Tengo"],["miss","Me faltan"]],ui.only))+
+   `<div class="gens">${["Todas","Gen 1","Gen 2","Gen 3","Gen 4","Gen 5","Gen 6","Gen 7","Gen 8","Gen 9"].map((g,i)=>`<button type="button" data-gen="${i}" class="${ui.gen===i?"on":""}">${g}</button>`).join("")}</div>`+
+   (ids.length?`<div class="dexgrid">${ids.map(i=>`<button class="mon ${cnt[i]?"yes":"no"}" data-mon="${i}"><div class="box">${sprite(i,64)}</div>${cnt[i]?`<span class="n">${cnt[i]}</span>`:""}<small>#${String(i).padStart(4,"0")}</small><b>${esc(DEX[i-1][1]||DEX[i-1][0])}</b></button>`).join("")}</div>`:`<div class="empty">Ningún Pokémon coincide.</div>`);
+}
+function vMon(d){
+  if(!d||d>1025)return `<div class="empty">Pokémon no encontrado.</div>`;
+  const all=(BYDEX[d]||[]).slice().sort((a,b)=>(SET[b.set]?.date||"").localeCompare(SET[a.set]?.date||""));
+  for(const [id,o] of owned){if(o.custom&&+o.custom.dex===d)all.unshift(cardOf(id))}
+  const mine=all.filter(c=>qty(owned.get(c.id)));
+  const list=ui.setOnly?all:mine;
+  const cp=mine.reduce((s,c)=>s+qty(owned.get(c.id)),0);
+  return `<button class="back" data-go="#pokedex">← Pokémon</button><div class="hero"><div class="big">${sprite(d,96)}</div><div><small class="sub">#${String(d).padStart(4,"0")}</small><h2>${esc(DEX[d-1][1])}${DEX[d-1][0]!==DEX[d-1][1]?` <span style="color:var(--mut);font-weight:500;font-size:.6em">${esc(DEX[d-1][0])}</span>`:""}</h2><p class="sub" style="margin:0">${mine.length} cartas distintas · ${cp} copias · existen ${all.length} cartas de este Pokémon</p></div></div>`+
+   `<div class="bar">${seg("setOnly",[["0","Mis cartas"],["1","Todas las existentes"]],ui.setOnly?"1":"0")}</div>`+
+   (list.length?`<div class="grid">${list.map(c=>slot(c,true)).join("")}</div>`:`<div class="empty">Aún no tienes ninguna carta de ${esc(DEX[d-1][1])}. Escanéala o búscala en «Todas las existentes».</div>`);
+}
+function vMine(){
+  const q=norm(ui.q);
+  let rows=[...owned.entries()].filter(([,o])=>qty(o)).map(([id,o])=>({c:cardOf(id),o})).filter(r=>r.c);
+  if(q)rows=rows.filter(r=>norm(r.c.name+" "+setName(r.c)+" "+r.c.num).includes(q)||(r.c.dex||[]).some(d=>dexNorm[d-1]&&dexNorm[d-1][1].includes(q)));
+  const S={recent:(a,b)=>(b.o.added||0)-(a.o.added||0),value:(a,b)=>priceOf(b.c).raw*qty(b.o)-priceOf(a.c).raw*qty(a.o),name:(a,b)=>a.c.name.localeCompare(b.c.name),dex:(a,b)=>((a.c.dex||[])[0]||9999)-((b.c.dex||[])[0]||9999)};
+  rows.sort(S[ui.sort]);
+  return `<h2>Mis cartas</h2><p class="sub">${rows.length} cartas distintas.</p>`+
+   searchBar("Buscar en mis cartas…",seg("sort",[["recent","Recientes"],["value","Valor"],["name","Nombre"],["dex","Pokédex"]],ui.sort))+
+   (rows.length?`<div class="list">${rows.map(({c,o})=>{const p=priceOf(c),q=qty(o);return `<button class="row" data-card="${esc(c.id)}"><div>${face(c)}</div><div class="meta"><b>${esc(c.name)}</b><small>${esc(setName(c))} · ${esc(c.num)} · ${esc(c.rar||"—")}</small><div class="langs">${Object.entries(o.langs||{}).map(([l,n])=>`<span class="lg">${esc(l.toUpperCase())} ×${+n}</span>`).join("")}</div></div><div class="val">${eur(p.raw*q)}<small>×${q} · ${eur(p.raw)} c/u</small></div></button>`}).join("")}</div>`
+   :`<div class="empty">${dbReady?"Todavía no has registrado cartas. Pulsa «Escanear carta» o «Buscar y añadir».":"Cargando tu colección…"}</div>`);
+}
+
+/* ---------- dialogs ---------- */
+const dlg=$("dlg");let dlgState=null;
+function openCard(id){openDlg({kind:"card",id});const o=owned.get(id),p=o&&o.price;if(!PRICES.has(id)&&(!p||p.src==="quick"||Date.now()-(p.at||0)>7*864e5))findPrice(id,true)}
+function openDlg(state){dlgState=state;drawDlg();if(!dlg.open)dlg.showModal()}
+function refreshDialog(){if(dlg.open&&dlgState&&dlgState.kind==="card")drawDlg()}
+dlg.addEventListener("close",()=>{dlgState=null});
+dlg.addEventListener("click",e=>{if(e.target===dlg)dlg.close()});
+function drawDlg(){const s=dlgState;if(!s)return;const b=$("dlgBody");
+  if(s.kind==="card")b.innerHTML=dCard(s);else if(s.kind==="add")b.innerHTML=dAdd(s);else if(s.kind==="scan")b.innerHTML=dScan(s);else if(s.kind==="custom")b.innerHTML=dCustom(s);
+  if(s.kind==="add"){const i=$("aq");if(i&&s.focus){i.focus();i.setSelectionRange(i.value.length,i.value.length)}}
+}
+function dCard(s){
+  const c=cardOf(s.id);if(!c)return `<div class="dh"><h2>Carta no encontrada</h2><button class="x" data-close>×</button></div>`;
+  const o=owned.get(c.id),q=qty(o),p=priceOf(c),st=SET[c.set];
+  const srcNote=p.src==="quick"?"Estimación rápida según rareza, antigüedad y popularidad del Pokémon. Solo para hacerte una idea."
+    :p.src==="claude"?`Precios buscados por Claude el ${esc(new Date(p.at).toLocaleDateString("es-ES"))}.`
+    :`Raw: precio de mercado en ${esc(p.src)} (${esc(new Date(p.at).toLocaleDateString("es-ES"))}). PSA 8/9/10: estimación a partir del raw.`;
+  const srcs=p.url?`<a href="${esc(p.url)}" target="_blank" rel="noopener">Ver en ${esc(p.src)}</a>`:"";
+  return `<div class="dh"><div><h2>${esc(c.name)}</h2><p class="sub" style="margin:2px 0 0">${esc(setName(c))} · ${esc(c.num)}${st?"/"+st.printed:""}</p></div><button class="x" data-close aria-label="Cerrar">×</button></div>
+  <div class="cd"><div class="lft">${face(c,true)}${c.im!=null&&o&&o.photo?`<h4>Tu foto</h4><div style="max-width:120px">${face(c,false,true)}</div>`:""}<div class="btns"><button class="btn sec" data-photo>${o&&o.photo?"Cambiar foto":"Añadir foto"}</button>${o&&o.photo?`<button class="btn sec" data-unphoto>Quitar foto</button>`:""}</div></div>
+  <div><dl class="kv"><dt>Rareza</dt><dd>${esc(c.rar||"—")}</dd><dt>Expansión</dt><dd>${esc(setName(c))}${st?" ("+esc(st.date.slice(0,4))+")":""}</dd>${c.dex&&c.dex.length?`<dt>Pokémon</dt><dd>${c.dex.map(d=>`#${d} ${esc(DEX[d-1]?.[1]||"")}`).join(", ")}</dd>`:""}<dt>Tienes</dt><dd>${q} ${q===1?"copia":"copias"}</dd></dl>
+  <h4>Copias por idioma</h4><div class="lgs">${LANGS.map(([k,l])=>{const n=+(o?.langs?.[k]||0);return `<div class="lq${n?" has":""}"><b>${l}</b><div class="step"><button type="button" data-lang="${k}" data-d="-1" aria-label="Quitar copia en ${l}">−</button><span>${n}</span><button type="button" data-lang="${k}" data-d="1" aria-label="Añadir copia en ${l}">+</button></div></div>`}).join("")}</div>
+  <h4>Precios orientativos</h4><div class="prices"><div class="pr"><small>Raw</small><b>${eur(p.raw)}</b></div><div class="pr"><small>PSA 8</small><b>${eur(p.p8)}</b></div><div class="pr"><small>PSA 9</small><b>${eur(p.p9)}</b></div><div class="pr g10"><small>PSA 10</small><b>${eur(p.p10)}</b></div></div>
+  <p class="pnote">${srcNote}${srcs?"<br>"+srcs:""}</p>
+  <div class="btns">${c.custom?"":`<button class="btn" data-price ${s.busy?"disabled":""}>${s.busy?'<span class="spin"></span>Buscando precio…':"Actualizar precio de mercado"}</button>`}${o?`<button class="btn sec" data-del>Eliminar de la colección</button>`:""}</div>
+  ${s.confirmDel?`<div class="empty" style="margin-top:10px">¿Eliminar todas las copias de esta carta? <div class="btns" style="justify-content:center"><button class="btn red" data-del2>Sí, eliminar</button><button class="btn sec" data-nodel>Cancelar</button></div></div>`:""}
+  </div></div>`;
+}
+function searchCards(q){
+  q=norm(q);if(q.length<2)return [];
+  let num=null,tot=null;const m=q.match(/(\d+)\s*\/\s*(\d+)/);if(m){num=+m[1];tot=+m[2];q=q.replace(m[0],"").trim()}
+  else{const m2=q.match(/(?:^| )#?(\d{1,3})$/);if(m2&&q.replace(m2[0],"").trim()){num=+m2[1];q=q.replace(m2[0],"").trim()}}
+  const dexHit=new Set();if(q.length>=3)dexNorm.forEach((n,i)=>{if(n[1].startsWith(q)||n[0].startsWith(q))dexHit.add(i+1)});
+  const out=[];
+  for(const c of CARDS){
+    if(q&&!(c.n.includes(q)||c.dex.some(d=>dexHit.has(d))||norm(SET[c.set]?.name).includes(q)))continue;
+    if(num!=null&&parseInt(c.num.replace(/\D/g,""))!==num)continue;
+    if(tot!=null&&SET[c.set]?.printed!==tot)continue;
+    out.push(c);if(out.length>400)break;
+  }
+  return out.sort((a,b)=>(SET[b.set]?.date||"").localeCompare(SET[a.set]?.date||"")).slice(0,90);
+}
+function dAdd(s){
+  const r=searchCards(s.q||"");
+  return `<div class="dh"><h2>Buscar y añadir</h2><button class="x" data-close aria-label="Cerrar">×</button></div>
+  <div class="bar" style="margin:0"><input type="search" id="aq" placeholder="Nombre, nombre en español o número (ej. Charizard 4/102)" value="${esc(s.q||"")}" autocomplete="off"></div>
+  <p class="pnote">Toca una carta para elegir idioma y número de copias. ¿No aparece? <button class="back" data-custom style="padding:0;min-height:auto">Añádela a mano</button></p>
+  ${(s.q||"").length<2?"":r.length?`<div class="res">${r.map(c=>slot(c,true)).join("")}</div>`:`<div class="empty" style="margin-top:12px">Sin resultados.</div>`}`;
+}
+function dCustom(){
+  return `<div class="dh"><h2>Carta fuera del catálogo</h2><button class="x" data-close aria-label="Cerrar">×</button></div>
+  <p class="pnote" style="margin-bottom:12px">Para cartas exclusivas (por ejemplo japonesas) o muy recientes que aún no están en el catálogo.</p>
+  <form id="cform" class="form"><label>Nombre<input id="cfName" required></label><label>Nº Pokédex<input id="cfDex" type="number" min="1" max="1025" inputmode="numeric"></label><label>Expansión<input id="cfSet"></label><label>Número<input id="cfNum"></label><label>Rareza<input id="cfRar"></label><label>Idioma<select id="cfLang">${LANGS.map(([k,l])=>`<option value="${k}">${l}</option>`).join("")}</select></label></form>
+  <div class="btns"><button class="btn red" data-csave>Guardar carta</button></div>`;
+}
+function dScan(s){
+  const top=`<div class="dh"><h2>Escanear carta</h2><button class="x" data-close aria-label="Cerrar">×</button></div>`;
+  const img=s.url?`<img class="scanimg" src="${s.url}" alt="Foto escaneada">`:"";
+  if(s.stage==="busy")return top+`<div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center">${img}<p><span class="spin"></span><span id="scanMsg">${esc(s.msg||"Leyendo la carta…")}</span></p></div>`;
+  if(s.stage==="error")return top+`<div style="display:flex;gap:16px;flex-wrap:wrap">${img}<div><p>${esc(s.msg)}</p><div class="btns"><button class="btn red" data-rescan>Probar otra foto</button><button class="btn sec" data-toadd>Buscar a mano</button></div></div></div>`;
+  const g=s.guess||{};
+  return top+`<div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">${img}<div style="flex:1 1 240px"><p style="margin:0 0 6px">He leído: <b>${esc(g.name||"nombre no reconocido")}</b>${g.number?` · ${esc(g.number)}`:""}</p>
+  <label class="pnote" style="display:flex;gap:8px;align-items:center">Idioma de tu copia <select id="scanLang" style="min-height:40px;border-radius:8px;border:2px solid var(--line);background:var(--card);color:var(--ink)">${LANGS.map(([k,l])=>`<option value="${k}" ${k===s.lang?"selected":""}>${l}</option>`).join("")}</select></label>
+  <p class="pnote">Toca la carta correcta para añadir una copia. Consejo: carta entera, recta y con buena luz para que se lea bien el número de abajo.</p></div></div>
+  ${s.cands.length?`<div class="res">${s.cands.map(c=>`<button class="slot" data-pick="${esc(c.id)}">${face(c)}<div class="cap"><span>${esc(setName(c))}</span><span>${esc(c.num)}${SET[c.set]?"/"+SET[c.set].printed:""} · ${esc(c.rar||"")}</span></div></button>`).join("")}</div>`:`<div class="empty" style="margin-top:10px">No encontré coincidencias en el catálogo.</div>`}
+  <div class="btns"><button class="btn sec" data-toadd>Ninguna es; buscar a mano</button><button class="btn sec" data-rescan>Escanear otra</button></div>`;
+}
+
+/* ---------- scanning ---------- */
+function shrink(file,max){return new Promise((res,rej)=>{const u=URL.createObjectURL(file),im=new Image();im.onload=()=>{const s=Math.min(1,max/Math.max(im.width,im.height));const cv=document.createElement("canvas");cv.width=Math.round(im.width*s);cv.height=Math.round(im.height*s);cv.getContext("2d").drawImage(im,0,0,cv.width,cv.height);URL.revokeObjectURL(u);cv.toBlob(b=>b?res(b):rej(new Error("img")),"image/jpeg",.85)};im.onerror=()=>{URL.revokeObjectURL(u);rej(new Error("img"))};im.src=u})}
+function match(g){
+  const name=norm(g.englishName||g.name),num=parseInt(String(g.number||"").replace(/^[^\d]*/,"")),tot=parseInt(g.printedTotal||String(g.number||"").split("/")[1]),sn=norm(g.setName),code=String(g.setCode||"").toUpperCase(),dex=+g.dexNumber||0,pre=String(g.number||"").match(/^([A-Za-z]+)/)?.[1]?.toUpperCase();
+  const sc=[];
+  for(const c of CARDS){
+    let s=0;const s0=SET[c.set];
+    if(name){if(c.n===name)s+=6;else if(c.n.includes(name)||name.includes(c.n))s+=3}
+    if(dex&&c.dex.includes(dex))s+=3;
+    if(s<3&&name)continue;
+    const cn=parseInt(c.num.replace(/^[^\d]*/,""));
+    if(!isNaN(num)&&cn===num){s+=5;if(pre&&c.num.toUpperCase().startsWith(pre))s+=2}
+    if(tot&&s0&&s0.printed===tot)s+=3;
+    if(sn&&s0&&(norm(s0.name)===sn))s+=4;else if(sn&&s0&&norm(s0.name).includes(sn))s+=2;
+    if(code&&s0&&s0.code===code)s+=3;
+    sc.push([s,c]);
+  }
+  return sc.sort((a,b)=>b[0]-a[0]||(SET[b[1].set]?.date||"").localeCompare(SET[a[1].set]?.date||"")).slice(0,12).map(x=>x[1]);
+}
+let tessP=null,NAMES=null;
+function loadTess(){return tessP||(tessP=new Promise((res,rej)=>{const sc=document.createElement("script");sc.src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";sc.onload=()=>res(window.Tesseract);sc.onerror=()=>{tessP=null;rej(new Error("No se pudo cargar el lector de texto."))};document.head.appendChild(sc)}))}
+function detectLang(t){const T=" "+norm(t)+" ";const has=w=>T.includes(" "+w+" ");
+  if(has("debilidad")||has("resistencia")||has("retirada"))return "es";
+  if(has("faiblesse")||has("retraite")||/ pv /.test(T))return "fr";
+  if(has("schwache")||has("ruckzug")||/ kp /.test(T))return "de";
+  if(has("debolezza")||has("ritirata"))return "it";
+  if(has("fraqueza")||has("recuo"))return "pt";
+  if(has("weakness")||has("retreat")||has("resistance")||has("hp"))return "en";
+  return "es"}
+function readCard(text){
+  const t=norm(text);const g={};
+  const m=[...text.matchAll(/(\d{1,3})\s*\/\s*(\d{1,3})/g)].map(x=>[+x[1],+x[2]]).filter(x=>x[1]>=x[0]||x[0]>x[1]);
+  if(m.length){g.number=m[m.length-1][0]+"/"+m[m.length-1][1];g.printedTotal=m[m.length-1][1]}
+  else{const p=text.match(/\b(SWSH|SVP|SV|SM|XY|BW|TG|GG|DP|HGSS)\s?-?(\d{1,3})\b/i);if(p)g.number=p[1].toUpperCase()+p[2]}
+  if(!NAMES){NAMES=[...new Set(CARDS.map(c=>c.n))].filter(n=>n.length>=4).sort((a,b)=>b.length-a.length)}
+  const found=[];const T=" "+t+" ";
+  for(const n of NAMES){if(T.includes(" "+n+" ")){found.push(n);if(found.length>=4)break}}
+  if(!found.length){dexNorm.forEach((d,i)=>{if(d[1].length>=4&&T.includes(" "+d[1]+" "))found.push(d[1])})}
+  g.names=found;g.name=found[0]||"";return g}
+async function doScan(file){
+  const url=URL.createObjectURL(file);
+  openDlg({kind:"scan",stage:"busy",url,file,msg:"Preparando el lector…"});
+  try{
+    const blob=await shrink(file,1600);dlgState.blob=blob;
+    const T=await loadTess();
+    const r=await T.recognize(blob,"eng",{logger:m=>{if(dlgState&&m.status==="recognizing text"){const e=$("scanMsg");if(e)e.textContent="Leyendo la carta… "+Math.round(m.progress*100)+"%"}}});
+    const text=r.data.text||"";const g=readCard(text);
+    let cands=[];const seen=new Set();const push=l=>{for(const c of l)if(!seen.has(c.id)){seen.add(c.id);cands.push(c)}};
+    for(const n of g.names)push(match({englishName:n,number:g.number,printedTotal:g.printedTotal}));
+    if(g.number)push(match({number:g.number,printedTotal:g.printedTotal}));
+    cands=cands.slice(0,12);
+    if(!dlgState)return;
+    Object.assign(dlgState,{stage:"done",guess:g,cands,lang:detectLang(text)});drawDlg();
+  }catch(e){if(!dlgState)return;dlgState.stage="error";dlgState.msg=(e&&e.message)||"No se pudo leer la carta.";drawDlg()}
+}
+async function uploadPhoto(blob){try{const b=await shrink(blob,360);return await new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result);f.readAsDataURL(b)})}catch(e){toast("No se pudo guardar la foto.");return null}}
+
+/* ---------- price lookup ---------- */
+function fromRaw(raw,c){const y=parseInt((SET[c.set]?.date||"2020").slice(0,4));const m10=y<2003?12:y<2017?6:3.5;return{p8:Math.max(raw*1.6,15),p9:Math.max(raw*2.6,22),p10:Math.max(raw*m10,40)}}
+async function findPrice(id,silent){
+  const c=cardOf(id);if(!c||c.custom)return;
+  if(dlgState&&!silent){dlgState.busy=true;drawDlg()}
+  try{
+    const r=await fetch(`https://api.pokemontcg.io/v2/cards/${encodeURIComponent(id)}?select=id,cardmarket,tcgplayer`);
+    if(!r.ok)throw new Error(r.status);const d=(await r.json()).data||{};
+    const cm=d.cardmarket&&d.cardmarket.prices||{};let raw=null,src="",link="";
+    const n=v=>typeof v==="number"&&v>0?v:null;
+    raw=n(cm.trendPrice)||n(cm.averageSellPrice)||n(cm.avg30);if(raw){src="Cardmarket";link=d.cardmarket.url}
+    if(!raw&&d.tcgplayer&&d.tcgplayer.prices){for(const v of Object.values(d.tcgplayer.prices)){const x=n(v.market)||n(v.mid);if(x&&(!raw||x>raw))raw=x}if(raw){raw=raw*0.93;src="TCGplayer";link=d.tcgplayer.url}}
+    if(!raw)throw new Error("sin precio");
+    const price=Object.assign({raw,src,at:Date.now(),url:/^https:\/\//.test(link||"")?link:""},fromRaw(raw,c));
+    PRICES.set(id,price);
+    const o=owned.get(id);if(o){const x=JSON.parse(JSON.stringify(o));x.price=price;setOwned(id,x)}
+  }catch(e){if(!silent)toast("No hay precio de mercado para esta carta; se muestra la estimación.")}
+  if(dlgState&&dlgState.id===id){dlgState.busy=false;drawDlg()}
+}
+
+/* ---------- events ---------- */
+document.addEventListener("click",async e=>{
+  const t=e.target.closest("button,a");if(!t)return;
+  const d=t.dataset;
+  if(d.go){location.hash=d.go;return}
+  if(d.set){ui.q="";ui.setOnly=false;location.hash="#set-"+d.set;return}
+  if(d.mon){ui.setOnly=false;location.hash="#pokemon-"+d.mon;return}
+  if(d.gen!=null){ui.gen=+d.gen;render();return}
+  const sg=t.closest("[data-seg]");if(sg&&d.k!=null){const k=sg.dataset.seg;if(k==="setOnly")ui.setOnly=d.k==="1";else ui[k]=d.k;render();return}
+  if(d.close!=null){dlg.close();return}
+  if(d.card){openCard(d.card);return}
+  if(d.lang){if(!dlgState)return;const extra=dlgState.tmpPrice&&!owned.get(dlgState.id)?{price:dlgState.tmpPrice}:{};addCopy(dlgState.id,d.lang,+d.d,extra);drawDlg();return}
+  if(d.price!=null){findPrice(dlgState.id);return}
+  if(d.del!=null){dlgState.confirmDel=true;drawDlg();return}
+  if(d.nodel!=null){dlgState.confirmDel=false;drawDlg();return}
+  if(d.del2!=null){setOwned(dlgState.id,null);dlg.close();toast("Carta eliminada.");return}
+  if(d.photo!=null){$("photoIn").value="";$("photoIn").click();return}
+  if(d.unphoto!=null){const o=owned.get(dlgState.id);if(o){const x=JSON.parse(JSON.stringify(o));delete x.photo;setOwned(x.id,x);drawDlg()}return}
+  if(d.rescan!=null){$("camIn").value="";$("camIn").click();return}
+  if(d.toadd!=null){openDlg({kind:"add",q:dlgState?.guess?.englishName||dlgState?.guess?.name||"",focus:true});return}
+  if(d.custom!=null){openDlg({kind:"custom"});return}
+  if(d.csave!=null){const f=$("cform");if(!f.reportValidity())return;const id="custom-"+Date.now().toString(36);
+    const data={id,added:Date.now(),langs:{[$("cfLang").value]:1},custom:{name:$("cfName").value.trim().slice(0,80),dex:+$("cfDex").value||null,setName:$("cfSet").value.trim().slice(0,80)||"No listada",number:$("cfNum").value.trim().slice(0,20),rarity:$("cfRar").value.trim().slice(0,40)}};
+    setOwned(id,data);openDlg({kind:"card",id});toast("Carta añadida.");return}
+  if(d.pick){const s=dlgState;const lang=$("scanLang")?.value||s.lang;const o=owned.get(d.pick);let extra={};
+    
+    addCopy(d.pick,lang,1,extra);const c=cardOf(d.pick);toast(`Añadida: ${c.name} (${LN[lang]})`);openCard(d.pick);return}
+});
+$("authBtn").addEventListener("click",()=>{if(!auth)return;if(user)auth.signOut();else signIn()});
+$("addBtn").addEventListener("click",()=>openDlg({kind:"add",q:"",focus:true}));
+$("scanBtn").addEventListener("click",()=>{$("camIn").value="";$("camIn").click()});
+$("camIn").addEventListener("change",e=>{const f=e.target.files[0];if(f)doScan(f)});
+$("photoIn").addEventListener("change",async e=>{const f=e.target.files[0];if(!f||!dlgState)return;const id=dlgState.id;toast("Subiendo foto…");const pid=await uploadPhoto(f);if(!pid)return;
+  const o=owned.get(id);const x=o?JSON.parse(JSON.stringify(o)):{id,langs:{es:1},added:Date.now()};x.photo=pid;setOwned(id,x);drawDlg();toast("Foto guardada.")});
+let qt;document.addEventListener("input",e=>{
+  if(e.target.id==="q"){ui.q=e.target.value;clearTimeout(qt);qt=setTimeout(render,120)}
+  if(e.target.id==="aq"){dlgState.q=e.target.value;dlgState.focus=true;clearTimeout(qt);qt=setTimeout(drawDlg,200)}
+  if(e.target.id==="scanLang"&&dlgState)dlgState.lang=e.target.value;
+});
+document.addEventListener("change",e=>{if(e.target.id==="scanLang"&&dlgState)dlgState.lang=e.target.value});
+addEventListener("hashchange",()=>{ui.q="";render();scrollTo(0,0)});
+
+loadCatalog().then(()=>{render();startDb()}).catch(()=>{$("boot").textContent="No se pudo cargar el catálogo. Recarga la página."});
+}
+</script>
+</body>
+</html>
