@@ -9,7 +9,7 @@ Web para registrar mi colección de cartas Pokémon TCG.
 - **Login con Google** (Firebase): la colección se sincroniza entre dispositivos. Sin login se guarda solo en el navegador.
 
 ## Configuración
-1. Pega tu `firebaseConfig` en `config.js`.
+1. `config.js` ya tiene la configuración del proyecto Firebase `pokecartas-ee4f0`.
 2. Copia `firestore.rules` en Firestore → Reglas.
 3. Activa GitHub Pages (Settings → Pages → rama `main`, carpeta `/`).
 
