@@ -3,7 +3,7 @@
 Web para registrar mi colección de cartas Pokémon TCG.
 
 - Vista por **colecciones** (expansiones) y por **Pokémon** (Pokédex de 1025).
-- **Escáner** con la cámara del móvil: lee el nombre y el número de la carta (OCR en el propio navegador con Tesseract.js).
+- **Escáner** con la cámara del móvil: compara la ilustración con las ~20.700 cartas del catálogo mediante una huella de color (funciona en cualquier idioma). Índice en `scan/`, regenerable con `tools/scan/build_index.py`.
 - Copias por **idioma**, foto opcional de cada copia.
 - **Precios**: raw de mercado (Cardmarket / TCGplayer vía pokemontcg.io) y PSA 8/9/10 estimados a partir del raw.
 - **Login con Google** (Firebase): la colección se sincroniza entre dispositivos. Sin login se guarda solo en el navegador.

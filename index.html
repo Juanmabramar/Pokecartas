@@ -6,6 +6,7 @@
 <title>Mi colección Pokémon TCG</title>
 <link rel="manifest" href="manifest.json"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png"><meta name="theme-color" content="#e3350d">
 <script src="config.js"></script>
+<script src="scan.js" defer></script>
 <meta name="description" content="Aplicación para registrar una colección de cartas Pokémon TCG: se escanean cartas con la cámara del móvil o se buscan en un catálogo de todas las expansiones, y se guardan las copias por idioma. Muestra la colección por expansión y una Pokédex con los Pokémon de los que se tiene al menos una carta, con precios orientativos raw y PSA 8, 9 y 10. Rojo Pokédex, tarjetas y sprites, al estilo de un álbum o binder de cartas.">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&display=swap" rel="stylesheet">
@@ -184,7 +185,12 @@ h4{margin:14px 0 8px;font-size:15px}
 .form{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}
 .form label{font-size:13px;color:var(--mut);display:flex;flex-direction:column;gap:4px}
 .form input,.form select{min-height:44px;border:2px solid var(--line);border-radius:10px;padding:6px 10px;background:var(--card);font-size:16px;color:var(--ink)}
-.scanimg{max-width:180px;border-radius:10px;display:block}
+.scanimg{max-width:150px;border-radius:10px;display:block}
+.cam{position:relative;background:#000;border-radius:14px;overflow:hidden;height:min(62dvh,560px)}
+.cam video{width:100%;height:100%;object-fit:cover;display:block}
+.camframe{position:absolute;left:50%;top:50%;height:84%;aspect-ratio:63/88;transform:translate(-50%,-50%);border:3px solid var(--yel);border-radius:4%/3%;box-shadow:0 0 0 2000px rgba(0,0,0,.45)}
+.camerr{position:absolute;inset:auto 12px 12px;color:#fff;background:rgba(0,0,0,.7);padding:10px;border-radius:10px;margin:0}
+.res .slot.first .face{outline:4px solid var(--yel);outline-offset:2px}
 .spin{display:inline-block;width:18px;height:18px;border:3px solid var(--line);border-top-color:var(--red);border-radius:50%;animation:sp 0.8s linear infinite;vertical-align:-3px;margin-right:8px}
 @keyframes sp{to{transform:rotate(360deg)}}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:12px;font-weight:600;opacity:0;pointer-events:none;transition:opacity .2s;z-index:10;max-width:calc(100vw - 32px)}
@@ -192,7 +198,7 @@ h4{margin:14px 0 8px;font-size:15px}
 </style>
 <dialog id="dlg"><div class="dl" id="dlgBody"></div></dialog>
 <div id="toast" role="status"></div>
-<input type="file" id="camIn" accept="image/*" capture="environment" hidden>
+<input type="file" id="camIn" accept="image/*" hidden>
 <input type="file" id="photoIn" accept="image/*" hidden>
 
 <script>
@@ -419,9 +425,9 @@ function vMine(){
 /* ---------- dialogs ---------- */
 const dlg=$("dlg");let dlgState=null;
 function openCard(id){openDlg({kind:"card",id});const o=owned.get(id),p=o&&o.price;if(!PRICES.has(id)&&(!p||p.src==="quick"||Date.now()-(p.at||0)>7*864e5))findPrice(id,true)}
-function openDlg(state){dlgState=state;drawDlg();if(!dlg.open)dlg.showModal()}
+function openDlg(state){if(state.kind!=="scan")stopCam();dlgState=state;drawDlg();if(!dlg.open)dlg.showModal()}
 function refreshDialog(){if(dlg.open&&dlgState&&dlgState.kind==="card")drawDlg()}
-dlg.addEventListener("close",()=>{dlgState=null});
+dlg.addEventListener("close",()=>{dlgState=null;stopCam()});
 dlg.addEventListener("click",e=>{if(e.target===dlg)dlg.close()});
 function drawDlg(){const s=dlgState;if(!s)return;const b=$("dlgBody");
   if(s.kind==="card")b.innerHTML=dCard(s);else if(s.kind==="add")b.innerHTML=dAdd(s);else if(s.kind==="scan")b.innerHTML=dScan(s);else if(s.kind==="custom")b.innerHTML=dCustom(s);
@@ -473,17 +479,18 @@ function dCustom(){
 }
 function dScan(s){
   const top=`<div class="dh"><h2>Escanear carta</h2><button class="x" data-close aria-label="Cerrar">×</button></div>`;
-  const img=s.url?`<img class="scanimg" src="${s.url}" alt="Foto escaneada">`:"";
-  if(s.stage==="busy")return top+`<div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center">${img}<p><span class="spin"></span><span id="scanMsg">${esc(s.msg||"Leyendo la carta…")}</span></p></div>`;
-  if(s.stage==="error")return top+`<div style="display:flex;gap:16px;flex-wrap:wrap">${img}<div><p>${esc(s.msg)}</p><div class="btns"><button class="btn red" data-rescan>Probar otra foto</button><button class="btn sec" data-toadd>Buscar a mano</button></div></div></div>`;
-  const g=s.guess||{};
-  return top+`<div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">${img}<div style="flex:1 1 240px"><p style="margin:0 0 6px">He leído: <b>${esc(g.name||"nombre no reconocido")}</b>${g.number?` · ${esc(g.number)}`:""}</p>
-  <label class="pnote" style="display:flex;gap:8px;align-items:center">Idioma de tu copia <select id="scanLang" style="min-height:40px;border-radius:8px;border:2px solid var(--line);background:var(--card);color:var(--ink)">${LANGS.map(([k,l])=>`<option value="${k}" ${k===s.lang?"selected":""}>${l}</option>`).join("")}</select></label>
-  <p class="pnote">Toca la carta correcta para añadir una copia. Consejo: carta entera, recta y con buena luz para que se lea bien el número de abajo.</p></div></div>
-  ${s.cands.length?`<div class="res">${s.cands.map(c=>`<button class="slot" data-pick="${esc(c.id)}">${face(c)}<div class="cap"><span>${esc(setName(c))}</span><span>${esc(c.num)}${SET[c.set]?"/"+SET[c.set].printed:""} · ${esc(c.rar||"")}</span></div></button>`).join("")}</div>`:`<div class="empty" style="margin-top:10px">No encontré coincidencias en el catálogo.</div>`}
-  <div class="btns"><button class="btn sec" data-toadd>Ninguna es; buscar a mano</button><button class="btn sec" data-rescan>Escanear otra</button></div>`;
+  const langSel=`<label class="pnote" style="display:flex;gap:8px;align-items:center;margin:0">Idioma de tu copia <select id="scanLang" style="min-height:40px;border-radius:8px;border:2px solid var(--line);background:var(--card);color:var(--ink)">${LANGS.map(([k,l])=>`<option value="${k}" ${k===s.lang?"selected":""}>${l}</option>`).join("")}</select></label>`;
+  const img=s.url?`<img class="scanimg" src="${s.url}" alt="Carta capturada">`:"";
+  if(s.stage==="cam")return top+`<div class="cam"><video id="camVideo" playsinline muted autoplay></video><div class="camframe" id="camFrame"></div>${s.camErr?`<p class="camerr">${esc(s.camErr)}</p>`:""}</div>
+    <p class="pnote" style="margin:8px 0">Encaja la carta dentro del marco, recta y sin reflejos. Funciona con cartas en cualquier idioma.</p>
+    <div class="btns" style="align-items:center">${s.camErr?"":`<button class="btn red" data-capture>Capturar</button>`}<button class="btn sec" data-upload>Subir foto</button>${langSel}</div>`;
+  if(s.stage==="busy")return top+`<div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center">${img}<p><span class="spin"></span><span id="scanMsg">Buscando la carta…</span></p></div>`;
+  if(s.stage==="error")return top+`<div style="display:flex;gap:16px;flex-wrap:wrap">${img}<div><p>${esc(s.msg)}</p><div class="btns"><button class="btn red" data-rescan>Escanear otra vez</button><button class="btn sec" data-toadd>Buscar a mano</button></div></div></div>`;
+  const best=s.scores&&s.scores[0]||0;
+  return top+`<div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">${img}<div style="flex:1 1 240px"><p style="margin:0 0 8px">${best>0.75?"Esta es la carta más parecida. Toca la correcta para añadir una copia.":"No estoy muy seguro: revisa las opciones y toca la correcta."}</p>${langSel}</div></div>
+  <div class="res">${s.cands.map((c,i)=>`<button class="slot${i===0&&best>0.75?" first":""}" data-pick="${esc(c.id)}">${face(c)}<div class="cap"><span>${esc(c.name)}</span><span>${esc(setName(c))} · ${esc(c.num)}</span></div></button>`).join("")}</div>
+  <div class="btns"><button class="btn red" data-rescan>Escanear otra</button><button class="btn sec" data-toadd>Ninguna es; buscar a mano</button></div>`;
 }
-
 /* ---------- scanning ---------- */
 function shrink(file,max){return new Promise((res,rej)=>{const u=URL.createObjectURL(file),im=new Image();im.onload=()=>{const s=Math.min(1,max/Math.max(im.width,im.height));const cv=document.createElement("canvas");cv.width=Math.round(im.width*s);cv.height=Math.round(im.height*s);cv.getContext("2d").drawImage(im,0,0,cv.width,cv.height);URL.revokeObjectURL(u);cv.toBlob(b=>b?res(b):rej(new Error("img")),"image/jpeg",.85)};im.onerror=()=>{URL.revokeObjectURL(u);rej(new Error("img"))};im.src=u})}
 function match(g){
@@ -503,41 +510,60 @@ function match(g){
   }
   return sc.sort((a,b)=>b[0]-a[0]||(SET[b[1].set]?.date||"").localeCompare(SET[a[1].set]?.date||"")).slice(0,12).map(x=>x[1]);
 }
-let tessP=null,NAMES=null;
-function loadTess(){return tessP||(tessP=new Promise((res,rej)=>{const sc=document.createElement("script");sc.src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";sc.onload=()=>res(window.Tesseract);sc.onerror=()=>{tessP=null;rej(new Error("No se pudo cargar el lector de texto."))};document.head.appendChild(sc)}))}
-function detectLang(t){const T=" "+norm(t)+" ";const has=w=>T.includes(" "+w+" ");
-  if(has("debilidad")||has("resistencia")||has("retirada"))return "es";
-  if(has("faiblesse")||has("retraite")||/ pv /.test(T))return "fr";
-  if(has("schwache")||has("ruckzug")||/ kp /.test(T))return "de";
-  if(has("debolezza")||has("ritirata"))return "it";
-  if(has("fraqueza")||has("recuo"))return "pt";
-  if(has("weakness")||has("retreat")||has("resistance")||has("hp"))return "en";
-  return "es"}
-function readCard(text){
-  const t=norm(text);const g={};
-  const m=[...text.matchAll(/(\d{1,3})\s*\/\s*(\d{1,3})/g)].map(x=>[+x[1],+x[2]]).filter(x=>x[1]>=x[0]||x[0]>x[1]);
-  if(m.length){g.number=m[m.length-1][0]+"/"+m[m.length-1][1];g.printedTotal=m[m.length-1][1]}
-  else{const p=text.match(/\b(SWSH|SVP|SV|SM|XY|BW|TG|GG|DP|HGSS)\s?-?(\d{1,3})\b/i);if(p)g.number=p[1].toUpperCase()+p[2]}
-  if(!NAMES){NAMES=[...new Set(CARDS.map(c=>c.n))].filter(n=>n.length>=4).sort((a,b)=>b.length-a.length)}
-  const found=[];const T=" "+t+" ";
-  for(const n of NAMES){if(T.includes(" "+n+" ")){found.push(n);if(found.length>=4)break}}
-  if(!found.length){dexNorm.forEach((d,i)=>{if(d[1].length>=4&&T.includes(" "+d[1]+" "))found.push(d[1])})}
-  g.names=found;g.name=found[0]||"";return g}
-async function doScan(file){
-  const url=URL.createObjectURL(file);
-  openDlg({kind:"scan",stage:"busy",url,file,msg:"Preparando el lector…"});
+let camStream=null;
+function stopCam(){if(camStream){camStream.getTracks().forEach(t=>t.stop());camStream=null}}
+function lastLang(){try{return localStorage.getItem("pkmn-lang")||"es"}catch(e){return "es"}}
+function setLastLang(l){try{localStorage.setItem("pkmn-lang",l)}catch(e){}}
+async function openScanner(){
+  openDlg({kind:"scan",stage:"cam",lang:lastLang()});
+  CardScan.load("",()=>{}).catch(()=>{});
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){dlgState.camErr="Tu navegador no permite usar la cámara aquí. Usa «Subir foto».";drawDlg();return}
   try{
-    const blob=await shrink(file,1600);dlgState.blob=blob;
-    const T=await loadTess();
-    const r=await T.recognize(blob,"eng",{logger:m=>{if(dlgState&&m.status==="recognizing text"){const e=$("scanMsg");if(e)e.textContent="Leyendo la carta… "+Math.round(m.progress*100)+"%"}}});
-    const text=r.data.text||"";const g=readCard(text);
-    let cands=[];const seen=new Set();const push=l=>{for(const c of l)if(!seen.has(c.id)){seen.add(c.id);cands.push(c)}};
-    for(const n of g.names)push(match({englishName:n,number:g.number,printedTotal:g.printedTotal}));
-    if(g.number)push(match({number:g.number,printedTotal:g.printedTotal}));
-    cands=cands.slice(0,12);
-    if(!dlgState)return;
-    Object.assign(dlgState,{stage:"done",guess:g,cands,lang:detectLang(text)});drawDlg();
-  }catch(e){if(!dlgState)return;dlgState.stage="error";dlgState.msg=(e&&e.message)||"No se pudo leer la carta.";drawDlg()}
+    stopCam();camStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"},width:{ideal:1920},height:{ideal:1080}},audio:false});
+    const v=$("camVideo");if(!v||!dlgState||dlgState.kind!=="scan"){stopCam();return}
+    v.srcObject=camStream;await v.play().catch(()=>{});
+  }catch(e){if(dlgState&&dlgState.kind==="scan"){dlgState.camErr="No se pudo abrir la cámara ("+(e.name||"error")+"). Revisa el permiso de cámara del navegador o usa «Subir foto».";drawDlg()}}
+}
+function grab(src,sx,sy,sw,sh,maxH){
+  const k=Math.min(1,maxH/sh),c=document.createElement("canvas");c.width=Math.max(1,Math.round(sw*k));c.height=Math.max(1,Math.round(sh*k));
+  const x=c.getContext("2d",{willReadFrequently:true});x.imageSmoothingQuality="high";x.drawImage(src,sx,sy,sw,sh,0,0,c.width,c.height);return c}
+function cardFromRegion(src,rx,ry,rw,rh){
+  // región algo mayor que el marco; busca los bordes reales de la carta
+  const reg=grab(src,rx,ry,rw,rh,480);const id=reg.getContext("2d").getImageData(0,0,reg.width,reg.height);
+  const r=CardScan.refine(id);const k=rw/reg.width;
+  let box=r?{x:rx+r.x*k,y:ry+r.y*k,w:r.w*k,h:r.h*k}:null;
+  if(!box){const h=rh/1.16,w=h*63/88;box={x:rx+(rw-w)/2,y:ry+(rh-h)/2,w,h}}
+  return grab(src,box.x,box.y,box.w,box.h,420);
+}
+async function runScan(card){
+  const s=dlgState;s.stage="busy";s.url=card.toDataURL("image/jpeg",.8);drawDlg();
+  try{
+    await CardScan.load("",m=>{const e=$("scanMsg");if(e)e.textContent=m});
+    await new Promise(r=>setTimeout(r,30));
+    const S=CardScan.integral(card.getContext("2d").getImageData(0,0,card.width,card.height));
+    const top=CardScan.search(S,12);
+    if(!dlgState||dlgState!==s)return;
+    s.cands=top.map(t=>CARDS[t.cat]).filter(Boolean);s.scores=top.map(t=>t.score);s.stage="done";drawDlg();
+  }catch(e){if(dlgState!==s)return;s.stage="error";s.msg=(e&&e.message)||"No se pudo analizar la carta.";drawDlg()}
+}
+function captureCam(){
+  const v=$("camVideo"),f=$("camFrame");if(!v||!v.videoWidth||!f){toast("La cámara aún no está lista.");return}
+  const vr=v.getBoundingClientRect(),fr=f.getBoundingClientRect();
+  const sc=Math.max(vr.width/v.videoWidth,vr.height/v.videoHeight),ox=(vr.width-v.videoWidth*sc)/2,oy=(vr.height-v.videoHeight*sc)/2;
+  const fx=(fr.left-vr.left-ox)/sc,fy=(fr.top-vr.top-oy)/sc,fw=fr.width/sc,fh=fr.height/sc;
+  const ex=fw*0.08,ey=fh*0.08;
+  const rx=Math.max(0,fx-ex),ry=Math.max(0,fy-ey),rw=Math.min(v.videoWidth-rx,fw+2*ex),rh=Math.min(v.videoHeight-ry,fh+2*ey);
+  const card=cardFromRegion(v,rx,ry,rw,rh);stopCam();runScan(card);
+}
+async function scanFile(file){
+  if(!dlgState||dlgState.kind!=="scan")openDlg({kind:"scan",stage:"busy",lang:lastLang()});
+  stopCam();
+  try{const im=new Image();const u=URL.createObjectURL(file);im.src=u;await im.decode();
+    const W=im.naturalWidth,H=im.naturalHeight;
+    // supone la carta centrada: región central con proporción de carta y algo de margen
+    let rh=H*0.98,rw=rh*63/88*1.16;if(rw>W*0.98){rw=W*0.98;rh=rw/(63/88*1.16)}
+    const card=cardFromRegion(im,(W-rw)/2,(H-rh)/2,rw,rh);URL.revokeObjectURL(u);runScan(card);
+  }catch(e){dlgState.stage="error";dlgState.msg="No se pudo abrir la foto.";drawDlg()}
 }
 async function uploadPhoto(blob){try{const b=await shrink(blob,360);return await new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result);f.readAsDataURL(b)})}catch(e){toast("No se pudo guardar la foto.");return null}}
 
@@ -579,7 +605,9 @@ document.addEventListener("click",async e=>{
   if(d.del2!=null){setOwned(dlgState.id,null);dlg.close();toast("Carta eliminada.");return}
   if(d.photo!=null){$("photoIn").value="";$("photoIn").click();return}
   if(d.unphoto!=null){const o=owned.get(dlgState.id);if(o){const x=JSON.parse(JSON.stringify(o));delete x.photo;setOwned(x.id,x);drawDlg()}return}
-  if(d.rescan!=null){$("camIn").value="";$("camIn").click();return}
+  if(d.rescan!=null){openScanner();return}
+  if(d.capture!=null){captureCam();return}
+  if(d.upload!=null){$("camIn").value="";$("camIn").click();return}
   if(d.toadd!=null){openDlg({kind:"add",q:dlgState?.guess?.englishName||dlgState?.guess?.name||"",focus:true});return}
   if(d.custom!=null){openDlg({kind:"custom"});return}
   if(d.csave!=null){const f=$("cform");if(!f.reportValidity())return;const id="custom-"+Date.now().toString(36);
@@ -591,16 +619,16 @@ document.addEventListener("click",async e=>{
 });
 $("authBtn").addEventListener("click",()=>{if(!auth)return;if(user)auth.signOut();else signIn()});
 $("addBtn").addEventListener("click",()=>openDlg({kind:"add",q:"",focus:true}));
-$("scanBtn").addEventListener("click",()=>{$("camIn").value="";$("camIn").click()});
-$("camIn").addEventListener("change",e=>{const f=e.target.files[0];if(f)doScan(f)});
+$("scanBtn").addEventListener("click",openScanner);
+$("camIn").addEventListener("change",e=>{const f=e.target.files[0];if(f)scanFile(f)});
 $("photoIn").addEventListener("change",async e=>{const f=e.target.files[0];if(!f||!dlgState)return;const id=dlgState.id;toast("Subiendo foto…");const pid=await uploadPhoto(f);if(!pid)return;
   const o=owned.get(id);const x=o?JSON.parse(JSON.stringify(o)):{id,langs:{es:1},added:Date.now()};x.photo=pid;setOwned(id,x);drawDlg();toast("Foto guardada.")});
 let qt;document.addEventListener("input",e=>{
   if(e.target.id==="q"){ui.q=e.target.value;clearTimeout(qt);qt=setTimeout(render,120)}
   if(e.target.id==="aq"){dlgState.q=e.target.value;dlgState.focus=true;clearTimeout(qt);qt=setTimeout(drawDlg,200)}
-  if(e.target.id==="scanLang"&&dlgState)dlgState.lang=e.target.value;
+  if(e.target.id==="scanLang"&&dlgState){dlgState.lang=e.target.value;setLastLang(e.target.value)}
 });
-document.addEventListener("change",e=>{if(e.target.id==="scanLang"&&dlgState)dlgState.lang=e.target.value});
+document.addEventListener("change",e=>{if(e.target.id==="scanLang"&&dlgState){dlgState.lang=e.target.value;setLastLang(e.target.value)}});
 addEventListener("hashchange",()=>{ui.q="";render();scrollTo(0,0)});
 
 loadCatalog().then(()=>{render();startDb()}).catch(()=>{$("boot").textContent="No se pudo cargar el catálogo. Recarga la página."});
